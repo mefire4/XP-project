@@ -21,7 +21,7 @@ spec:
     spec:
       containers:
         - name: xp-app
-          image: xp-app:local
+          image: ghcr.io/mefire4/xp-project:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080

@@ -6,7 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  IMAGE: ghcr.io/mefire4/xp-project
+
 jobs:
+  # ---------- CI (camarade) ----------
   test:
     runs-on: ubuntu-latest
     steps:
@@ -18,3 +22,53 @@ jobs:
           cache: maven
       - name: Tests JUnit
         run: mvn -B verify
+
+  # ---------- CD : build + push de l'image ----------
+  build-push:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+
+  # ---------- CD : déploiement sur le cluster local ----------
+  deploy:
+    needs: build-push
+    runs-on: [self-hosted, k8s-local]
+    environment: production
+    concurrency: production
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: Appliquer les manifests avec l'image du commit
+        run: |
+          $tag = "${{ env.IMAGE }}:${{ github.sha }}"
+          (Get-Content k8s/app.yaml) -replace "${{ env.IMAGE }}:latest", $tag | kubectl apply -f -
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Attendre la fin du rolling update
+        run: |
+          kubectl rollout status deployment/xp-app --timeout=180s
+          if ($LASTEXITCODE -ne 0) { kubectl rollout undo deployment/xp-app; exit 1 }
+      - name: Smoke test
+        run: |
+          $r = Invoke-WebRequest -Uri http://localhost:8083 -UseBasicParsing
+          Write-Output "HTTP $($r.StatusCode) : $($r.Content)"
+      - name: Etat du cluster
+        run: kubectl get deploy,rs,pods,svc -o wide
