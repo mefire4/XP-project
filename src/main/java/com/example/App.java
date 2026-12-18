@@ -9,7 +9,7 @@ public class App {
         int port = Integer.parseInt(System.getenv().getOrDefault("PORT", "8080"));
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
         server.createContext("/", ex -> {
-            byte[] body = "Hello depuis Steeve et Yrvane !".getBytes();
+            byte[] body = "Bonsoir Steeve et Yrvane !".getBytes();
             ex.sendResponseHeaders(200, body.length);
             ex.getResponseBody().write(body);
             ex.close();
